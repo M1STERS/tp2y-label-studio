@@ -1,0 +1,191 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>TP2-Y Label Studio</title>
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <main class="app-shell">
+      <section class="workspace">
+        <div class="topbar">
+          <div>
+            <h1>TP2-Y Label Studio</h1>
+            <p>Visual designer for 384-dot TP2-Y labels</p>
+          </div>
+          <div class="actions">
+            <button id="dryRunBtn" class="secondary">Prepare</button>
+            <button id="printBtn" class="primary">Print</button>
+          </div>
+        </div>
+
+        <div class="toolstrip" id="toolstrip">
+          <button data-tool="select" class="tool active" title="Select">Cursor</button>
+          <button data-tool="text" class="tool" title="Text">Text</button>
+          <button data-tool="line" class="tool" title="Line">Line</button>
+          <button data-tool="rect" class="tool" title="Rectangle">Box</button>
+          <button data-tool="roundrect" class="tool" title="Rounded rectangle">Rounded</button>
+          <button data-tool="ellipse" class="tool" title="Ellipse">Ellipse</button>
+          <button data-tool="circle" class="tool" title="Circle">Circle</button>
+          <button data-tool="arrow" class="tool" title="Arrow">Arrow</button>
+          <button id="addImageBtn" class="tool" title="Add image">Image</button>
+        </div>
+
+        <div class="preview-band">
+          <canvas id="labelCanvas" width="384" height="160"></canvas>
+        </div>
+
+        <div id="status" class="status">Ready</div>
+      </section>
+
+      <aside class="control-panel">
+        <div class="panel-section">
+          <label>Printer</label>
+          <div class="grid device-grid">
+            <select id="deviceSelect"></select>
+            <button id="refreshDevicesBtn" class="secondary">Scan</button>
+          </div>
+          <div class="grid two">
+            <input id="address" value="03:25:2A:F3:83:41" />
+            <input id="channel" type="number" min="1" max="30" value="1" />
+          </div>
+        </div>
+
+        <div class="panel-section">
+          <label for="message">Main text</label>
+          <textarea id="message" rows="3">HOLA TP2Y</textarea>
+        </div>
+
+        <div class="grid two">
+          <label>
+            Border
+            <select id="shape">
+              <option value="rect">Rectangle</option>
+              <option value="rounded">Rounded</option>
+              <option value="ellipse">Ellipse</option>
+              <option value="none">No border</option>
+            </select>
+          </label>
+          <label>
+            Alignment
+            <select id="align">
+              <option value="center">Center</option>
+              <option value="left">Left</option>
+              <option value="right">Right</option>
+            </select>
+          </label>
+        </div>
+
+        <label>
+          Main font
+          <select id="fontFamily">
+            <option value="Segoe UI, Arial, sans-serif">Segoe UI</option>
+            <option value="Arial, Helvetica, sans-serif">Arial</option>
+            <option value="Verdana, Geneva, sans-serif">Verdana</option>
+            <option value="Georgia, serif">Georgia</option>
+            <option value="'Times New Roman', serif">Times</option>
+            <option value="'Courier New', Consolas, monospace">Monospace</option>
+            <option value="'Comic Sans MS', cursive">Comic Sans</option>
+            <option value="Impact, Haettenschweiler, sans-serif">Impact</option>
+          </select>
+        </label>
+
+        <div class="grid two">
+          <label>
+            Height
+            <input id="height" type="number" min="64" max="520" value="160" />
+          </label>
+          <label>
+            Text size
+            <input id="fontSize" type="number" min="12" max="96" value="42" />
+          </label>
+        </div>
+
+        <div class="grid two">
+          <label>
+            Border width
+            <input id="border" type="number" min="0" max="16" value="4" />
+          </label>
+          <label>
+            Radius
+            <input id="radius" type="number" min="0" max="90" value="28" />
+          </label>
+        </div>
+
+        <div class="grid two">
+          <label>
+            Padding X
+            <input id="padX" type="number" min="0" max="120" value="24" />
+          </label>
+          <label>
+            Padding Y
+            <input id="padY" type="number" min="0" max="120" value="24" />
+          </label>
+        </div>
+
+        <div class="panel-section">
+          <label for="imageInput">Image</label>
+          <input id="imageInput" type="file" accept="image/*" />
+          <label>
+            Threshold
+            <input id="threshold" type="range" min="20" max="240" value="150" />
+          </label>
+        </div>
+
+        <div class="panel-section selected-panel">
+          <div class="section-title">Selected object</div>
+          <label>
+            Text
+            <input id="selectedText" />
+          </label>
+          <div class="grid two">
+            <label>
+              X
+              <input id="selectedX" type="number" />
+            </label>
+            <label>
+              Y
+              <input id="selectedY" type="number" />
+            </label>
+          </div>
+          <div class="grid two">
+            <label>
+              Width
+              <input id="selectedW" type="number" />
+            </label>
+            <label>
+              Height
+              <input id="selectedH" type="number" />
+            </label>
+          </div>
+          <div class="grid two">
+            <label>
+              Size
+              <input id="selectedSize" type="number" min="8" max="96" />
+            </label>
+            <label>
+              Stroke
+              <input id="selectedStroke" type="number" min="1" max="16" />
+            </label>
+          </div>
+          <label>
+            Font
+            <select id="selectedFont">
+              <option value="Segoe UI, Arial, sans-serif">Segoe UI</option>
+              <option value="Arial, Helvetica, sans-serif">Arial</option>
+              <option value="Verdana, Geneva, sans-serif">Verdana</option>
+              <option value="Georgia, serif">Georgia</option>
+              <option value="'Times New Roman', serif">Times</option>
+              <option value="'Courier New', Consolas, monospace">Monospace</option>
+              <option value="'Comic Sans MS', cursive">Comic Sans</option>
+              <option value="Impact, Haettenschweiler, sans-serif">Impact</option>
+            </select>
+          </label>
+          <button id="deleteObjectBtn" class="danger">Delete object</button>
+        </div>
+      </aside>
+    </main>
+    <script src="/app.js"></script>
+  </body>
+</html>

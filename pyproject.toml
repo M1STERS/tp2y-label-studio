@@ -1,0 +1,35 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "tp2y-label-studio"
+version = "0.1.0"
+description = "Windows tools and local web UI for TP2-Y Bluetooth thermal label printers."
+readme = "README.md"
+requires-python = ">=3.11"
+license = "MIT"
+authors = [{ name = "TP2-Y Reverse contributors" }]
+dependencies = [
+  "bleak==3.0.2",
+  "typing_extensions==4.16.0",
+  "winrt-runtime==3.2.1",
+  "winrt-Windows.Devices.Bluetooth==3.2.1",
+  "winrt-Windows.Devices.Bluetooth.Advertisement==3.2.1",
+  "winrt-Windows.Devices.Bluetooth.GenericAttributeProfile==3.2.1",
+  "winrt-Windows.Devices.Enumeration==3.2.1",
+  "winrt-Windows.Devices.Radios==3.2.1",
+  "winrt-Windows.Foundation==3.2.1",
+  "winrt-Windows.Foundation.Collections==3.2.1",
+  "winrt-Windows.Storage.Streams==3.2.1",
+]
+
+[project.scripts]
+tp2y = "tp2y_cli:main"
+
+[tool.setuptools]
+package-dir = { "" = "src" }
+py-modules = ["tp2y_cli"]
+
+[tool.setuptools.packages.find]
+where = ["src"]

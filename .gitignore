@@ -1,0 +1,44 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# Local/generated artifacts
+build/
+captures/
+.agents/
+.codex/
+*.apk
+*.apks
+*.aab
+*.idsig
+*.keystore
+*.bin
+
+# Reverse-engineering dumps and local captures
+*.pcap
+*.pcapng
+*.hci
+*.btsnoop
+bugreport*.zip
+
+# OS/editor noise
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+
+# Local environment/config
+.env
+.env.*
