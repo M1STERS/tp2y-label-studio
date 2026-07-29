@@ -161,6 +161,27 @@ button {
   gap: 10px;
 }
 
+.batch-panel {
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--line);
+}
+
+.batch-preview-controls {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+}
+
+#batchPreviewPosition {
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 12px;
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .grid {
   display: grid;
   gap: 10px;

@@ -39,6 +39,10 @@ The UI can:
 - add text boxes with selectable fonts;
 - add lines, rectangles, rounded rectangles, circles, ellipses and arrows;
 - print directly over RFCOMM.
+- print a batch from a one-item-per-line list, pausing 5 seconds by default
+  between labels so each one can be cut.
+- preview batch items with previous/next controls; label height grows
+  automatically when wrapped text needs more vertical space.
 
 ## CLI Examples
 
@@ -53,6 +57,16 @@ Print a label:
 ```powershell
 .\.venv\Scripts\python.exe .\src\tp2y_cli.py classic-text "SALE" --label-shape rounded --label-height 140 --debug
 ```
+
+Print a UTF-8 list (one label per non-empty line):
+
+```powershell
+.\.venv\Scripts\python.exe .\src\tp2y_cli.py classic-batch .\labels.txt --pause 5 --label-shape rounded --label-height 140 --debug
+```
+
+Use `-` instead of the filename to read the list from standard input. The
+RFCOMM connection remains open for the complete batch, and `--pause` is only
+applied between labels.
 
 If RFCOMM channel 1 does not connect, try `--channel 2` or `--channel 3`.
 

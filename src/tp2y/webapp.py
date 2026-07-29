@@ -13,7 +13,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
-from tp2y.classic import DEFAULT_RFCOMM_CHANNEL, send_bytes
+from tp2y.classic import DEFAULT_RFCOMM_CHANNEL, send_batch_bytes
 from tp2y.classic_commands import (
     CLASSIC_CHUNK_BYTES,
     CLASSIC_FEED,
@@ -209,36 +209,71 @@ class LabelRequestHandler(BaseHTTPRequestHandler):
 
     def _print_payload(self, payload: dict[str, Any]) -> dict[str, Any]:
         width = int(payload.get("width", CLASSIC_WIDTH_DOTS))
-        height = int(payload["height"])
-        raster = base64.b64decode(payload["rasterBase64"], validate=True)
         row_bytes = (width + 7) // 8
-        expected = row_bytes * height
-        if len(raster) != expected:
-            raise ValueError(f"raster length mismatch: expected {expected}, got {len(raster)}")
+        labels = payload.get("labels")
+        if labels is None:
+            encoded_rasters = payload.get("rastersBase64")
+            if encoded_rasters is None:
+                encoded_rasters = [payload["rasterBase64"]]
+            if not isinstance(encoded_rasters, list) or not encoded_rasters:
+                raise ValueError("rastersBase64 must be a non-empty list")
+            labels = [
+                {"rasterBase64": encoded, "height": payload["height"]}
+                for encoded in encoded_rasters
+            ]
+        if not isinstance(labels, list) or not labels:
+            raise ValueError("labels must be a non-empty list")
 
-        stream = classic_stream_from_raster(
-            raster,
-            width=width,
-            chunk_bytes=int(payload.get("rasterChunkBytes", CLASSIC_CHUNK_BYTES)),
-            start_0a=int(payload.get("start0a", CLASSIC_START_0A)),
-            start_09=int(payload.get("start09", CLASSIC_START_09)),
-            feed=int(payload.get("feed", CLASSIC_FEED)),
-        )
-        self.server.last_stream = stream
+        rasters: list[bytes] = []
+        for label in labels:
+            if not isinstance(label, dict):
+                raise ValueError("each label must be an object")
+            height = int(label["height"])
+            if height <= 0:
+                raise ValueError("label height must be positive")
+            raster = base64.b64decode(label["rasterBase64"], validate=True)
+            expected = row_bytes * height
+            if len(raster) != expected:
+                raise ValueError(f"raster length mismatch: expected {expected}, got {len(raster)}")
+            rasters.append(raster)
+
+        streams = [
+            classic_stream_from_raster(
+                raster,
+                width=width,
+                chunk_bytes=int(payload.get("rasterChunkBytes", CLASSIC_CHUNK_BYTES)),
+                start_0a=int(payload.get("start0a", CLASSIC_START_0A)),
+                start_09=int(payload.get("start09", CLASSIC_START_09)),
+                feed=int(payload.get("feed", CLASSIC_FEED)),
+            )
+            for raster in rasters
+        ]
+        self.server.last_stream = streams[-1]
 
         if payload.get("dryRun"):
-            return {"bytes": len(stream), "chunks": 0, "dryRun": True}
+            return {
+                "jobs": len(streams),
+                "bytes": sum(map(len, streams)),
+                "chunks": 0,
+                "dryRun": True,
+            }
 
-        stats = send_bytes(
-            stream,
+        stats = send_batch_bytes(
+            streams,
             address=str(payload["address"]),
             channel=int(payload.get("channel", DEFAULT_RFCOMM_CHANNEL)),
+            pause=float(payload.get("pause", 5.0)),
             chunk_size=int(payload.get("chunkSize", 1024)),
             chunk_delay=float(payload.get("chunkDelay", 0.0)),
             timeout=float(payload.get("timeout", 15.0)),
             debug=True,
         )
-        return {"bytes": stats.bytes_sent, "chunks": stats.chunks_sent, "dryRun": False}
+        return {
+            "jobs": stats.jobs_sent,
+            "bytes": stats.bytes_sent,
+            "chunks": stats.chunks_sent,
+            "dryRun": False,
+        }
 
     def _send_json(self, payload: dict[str, Any], *, status: HTTPStatus = HTTPStatus.OK) -> None:
         raw = json.dumps(payload).encode("utf-8")

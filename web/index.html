@@ -17,6 +17,7 @@
           <div class="actions">
             <button id="dryRunBtn" class="secondary">Prepare</button>
             <button id="printBtn" class="primary">Print</button>
+            <button id="printBatchBtn" class="primary">Print batch</button>
           </div>
         </div>
 
@@ -55,6 +56,20 @@
         <div class="panel-section">
           <label for="message">Main text</label>
           <textarea id="message" rows="3">HOLA TP2Y</textarea>
+        </div>
+
+        <div class="panel-section batch-panel">
+          <label for="batchItems">Batch list (one label per line)</label>
+          <textarea id="batchItems" rows="5" placeholder="Product A&#10;Product B&#10;Product C"></textarea>
+          <div class="batch-preview-controls">
+            <button id="previousBatchBtn" class="secondary" type="button">Previous</button>
+            <span id="batchPreviewPosition">No batch preview</span>
+            <button id="nextBatchBtn" class="secondary" type="button">Next</button>
+          </div>
+          <label>
+            Pause between labels (seconds)
+            <input id="batchPause" type="number" min="0" step="0.5" value="5" />
+          </label>
         </div>
 
         <div class="grid two">
