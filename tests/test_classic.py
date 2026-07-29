@@ -1,5 +1,7 @@
 import unittest
+from unittest.mock import MagicMock, patch
 
+from tp2y.classic import send_batch_bytes
 from tp2y.classic_commands import classic_stream_from_raster, classic_stream_from_rows
 from tp2y.labels import render_label_rows
 from tp2y.protocol import parse_packet
@@ -7,6 +9,35 @@ from tp2y.text import normalize_text, render_text_rows
 
 
 class ClassicProtocolTests(unittest.TestCase):
+    @patch("tp2y.classic.time.sleep")
+    @patch("tp2y.classic.socket.socket")
+    def test_batch_reuses_connection_and_pauses_only_between_jobs(self, socket_factory, sleep):
+        sock = MagicMock()
+        socket_factory.return_value.__enter__.return_value = sock
+
+        stats = send_batch_bytes(
+            [b"abc", b"defgh"],
+            address="00:11:22:33:44:55",
+            chunk_size=2,
+            pause=5,
+        )
+
+        sock.connect.assert_called_once_with(("00:11:22:33:44:55", 1))
+        self.assertEqual(
+            [call.args[0] for call in sock.sendall.call_args_list],
+            [b"ab", b"c", b"de", b"fg", b"h"],
+        )
+        sleep.assert_called_once_with(5)
+        self.assertEqual(stats.jobs_sent, 2)
+        self.assertEqual(stats.bytes_sent, 8)
+        self.assertEqual(stats.chunks_sent, 5)
+
+    def test_batch_rejects_invalid_input(self):
+        with self.assertRaisesRegex(ValueError, "streams cannot be empty"):
+            send_batch_bytes([], address="00:11:22:33:44:55")
+        with self.assertRaisesRegex(ValueError, "pause must be non-negative"):
+            send_batch_bytes([b"x"], address="00:11:22:33:44:55", pause=-1)
+
     def test_normalize_text_strips_accents_and_uppercases(self):
         self.assertEqual(normalize_text("Hello, print!"), "HELLO, PRINT!")
 

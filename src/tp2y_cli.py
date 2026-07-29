@@ -2,10 +2,11 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import sys
 from pathlib import Path
 
 from tp2y.client import ALL_NOTIFY_UUIDS, DEFAULT_ADDRESS, DEFAULT_NAME, NOTIFY_UUIDS, TP2YClient
-from tp2y.classic import DEFAULT_RFCOMM_CHANNEL, replay_capture, send_bytes
+from tp2y.classic import DEFAULT_RFCOMM_CHANNEL, replay_capture, send_batch_bytes, send_bytes
 from tp2y.classic_commands import (
     CLASSIC_CHUNK_BYTES,
     CLASSIC_FEED,
@@ -180,36 +181,8 @@ def replay_capture_command(args: argparse.Namespace) -> None:
 
 
 def classic_text(args: argparse.Namespace) -> None:
-    if args.label_shape == "none":
-        rows = render_text_rows(
-            args.text,
-            width=args.width,
-            scale=args.scale,
-            margin=args.margin,
-            line_spacing=args.line_spacing,
-            align=args.align,
-        )
-    else:
-        rows = render_label_rows(
-            args.text,
-            width=args.width,
-            height=args.label_height,
-            shape=args.label_shape,
-            scale=args.scale,
-            padding=args.label_padding,
-            border_thickness=args.border_thickness,
-            corner_radius=args.corner_radius,
-            line_spacing=args.line_spacing,
-            align=args.align,
-        )
-    stream = classic_stream_from_rows(
-        rows,
-        width=args.width,
-        chunk_bytes=args.raster_chunk_bytes,
-        start_0a=args.start_0a,
-        start_09=args.start_09,
-        feed=args.feed,
-    )
+    rows = _render_classic_text(args.text, args)
+    stream = _classic_stream(rows, args)
 
     if args.output:
         Path(args.output).write_bytes(stream)
@@ -229,6 +202,71 @@ def classic_text(args: argparse.Namespace) -> None:
         debug=args.debug,
     )
     print(f"Sent {stats.bytes_sent} bytes in {stats.chunks_sent} chunks")
+
+
+def _render_classic_text(text: str, args: argparse.Namespace) -> list[list[bool]]:
+    if args.label_shape == "none":
+        rows = render_text_rows(
+            text,
+            width=args.width,
+            scale=args.scale,
+            margin=args.margin,
+            line_spacing=args.line_spacing,
+            align=args.align,
+        )
+    else:
+        rows = render_label_rows(
+            text,
+            width=args.width,
+            height=args.label_height,
+            shape=args.label_shape,
+            scale=args.scale,
+            padding=args.label_padding,
+            border_thickness=args.border_thickness,
+            corner_radius=args.corner_radius,
+            line_spacing=args.line_spacing,
+            align=args.align,
+        )
+    return rows
+
+
+def _classic_stream(rows: list[list[bool]], args: argparse.Namespace) -> bytes:
+    return classic_stream_from_rows(
+        rows,
+        width=args.width,
+        chunk_bytes=args.raster_chunk_bytes,
+        start_0a=args.start_0a,
+        start_09=args.start_09,
+        feed=args.feed,
+    )
+
+
+
+def classic_batch(args: argparse.Namespace) -> None:
+    raw = sys.stdin.read() if args.list_file == "-" else Path(args.list_file).read_text(encoding="utf-8")
+    items = [line.strip() for line in raw.splitlines() if line.strip()]
+    if not items:
+        raise ValueError("batch list must contain at least one non-empty line")
+    streams = [_classic_stream(_render_classic_text(item, args), args) for item in items]
+
+    if args.no_print:
+        print(f"Prepared {len(streams)} labels, {sum(map(len, streams))} bytes total")
+        return
+
+    stats = send_batch_bytes(
+        streams,
+        address=args.address,
+        channel=args.channel,
+        pause=args.pause,
+        chunk_size=args.chunk_size,
+        chunk_delay=args.chunk_delay,
+        timeout=args.timeout,
+        debug=args.debug,
+    )
+    print(
+        f"Sent {stats.jobs_sent} labels, {stats.bytes_sent} bytes "
+        f"in {stats.chunks_sent} chunks"
+    )
 
 
 def gui(args: argparse.Namespace) -> None:
@@ -335,45 +373,62 @@ def build_parser() -> argparse.ArgumentParser:
     replay_parser.add_argument("--debug", action="store_true")
     replay_parser.set_defaults(func=replay_capture_command)
 
+    def add_classic_text_options(classic_parser: argparse.ArgumentParser) -> None:
+        classic_parser.add_argument("--address", default=DEFAULT_ADDRESS)
+        classic_parser.add_argument("--channel", type=int, default=DEFAULT_RFCOMM_CHANNEL)
+        classic_parser.add_argument("--width", type=int, default=CLASSIC_WIDTH_DOTS)
+        classic_parser.add_argument("--scale", type=int, default=4)
+        classic_parser.add_argument("--margin", type=int, default=16)
+        classic_parser.add_argument("--line-spacing", type=int, default=8)
+        classic_parser.add_argument(
+            "--align", choices=("left", "center", "right"), default="center"
+        )
+        classic_parser.add_argument("--start-0a", type=lambda value: int(value, 0), default=CLASSIC_START_0A)
+        classic_parser.add_argument("--start-09", type=lambda value: int(value, 0), default=CLASSIC_START_09)
+        classic_parser.add_argument("--feed", type=lambda value: int(value, 0), default=CLASSIC_FEED)
+        classic_parser.add_argument("--raster-chunk-bytes", type=int, default=CLASSIC_CHUNK_BYTES)
+        classic_parser.add_argument(
+            "--label-shape",
+            choices=("none", "rect", "rounded", "ellipse"),
+            default="none",
+            help="draw text inside a label border",
+        )
+        classic_parser.add_argument(
+            "--label-height",
+            type=int,
+            help="label height in dots; omit for automatic height",
+        )
+        classic_parser.add_argument("--label-padding", type=int, default=18)
+        classic_parser.add_argument("--border-thickness", type=int, default=3)
+        classic_parser.add_argument("--corner-radius", type=int, default=24)
+        classic_parser.add_argument("--chunk-size", type=int, default=1024)
+        classic_parser.add_argument("--chunk-delay", type=float, default=0.0)
+        classic_parser.add_argument("--timeout", type=float, default=15.0)
+        classic_parser.add_argument("--no-print", action="store_true")
+        classic_parser.add_argument("--debug", action="store_true")
+
     classic_text_parser = subparsers.add_parser(
         "classic-text",
         help="print a generated text message over Bluetooth Classic/RFCOMM",
     )
     classic_text_parser.add_argument("text")
-    classic_text_parser.add_argument("--address", default=DEFAULT_ADDRESS)
-    classic_text_parser.add_argument("--channel", type=int, default=DEFAULT_RFCOMM_CHANNEL)
-    classic_text_parser.add_argument("--width", type=int, default=CLASSIC_WIDTH_DOTS)
-    classic_text_parser.add_argument("--scale", type=int, default=4)
-    classic_text_parser.add_argument("--margin", type=int, default=16)
-    classic_text_parser.add_argument("--line-spacing", type=int, default=8)
-    classic_text_parser.add_argument(
-        "--align", choices=("left", "center", "right"), default="center"
-    )
-    classic_text_parser.add_argument("--start-0a", type=lambda value: int(value, 0), default=CLASSIC_START_0A)
-    classic_text_parser.add_argument("--start-09", type=lambda value: int(value, 0), default=CLASSIC_START_09)
-    classic_text_parser.add_argument("--feed", type=lambda value: int(value, 0), default=CLASSIC_FEED)
-    classic_text_parser.add_argument("--raster-chunk-bytes", type=int, default=CLASSIC_CHUNK_BYTES)
-    classic_text_parser.add_argument(
-        "--label-shape",
-        choices=("none", "rect", "rounded", "ellipse"),
-        default="none",
-        help="draw text inside a label border",
-    )
-    classic_text_parser.add_argument(
-        "--label-height",
-        type=int,
-        help="label height in dots; omit for automatic height",
-    )
-    classic_text_parser.add_argument("--label-padding", type=int, default=18)
-    classic_text_parser.add_argument("--border-thickness", type=int, default=3)
-    classic_text_parser.add_argument("--corner-radius", type=int, default=24)
-    classic_text_parser.add_argument("--chunk-size", type=int, default=1024)
-    classic_text_parser.add_argument("--chunk-delay", type=float, default=0.0)
-    classic_text_parser.add_argument("--timeout", type=float, default=15.0)
+    add_classic_text_options(classic_text_parser)
     classic_text_parser.add_argument("--output")
-    classic_text_parser.add_argument("--no-print", action="store_true")
-    classic_text_parser.add_argument("--debug", action="store_true")
     classic_text_parser.set_defaults(func=classic_text)
+
+    classic_batch_parser = subparsers.add_parser(
+        "classic-batch",
+        help="print one label per non-empty line from a UTF-8 text file",
+    )
+    classic_batch_parser.add_argument("list_file", help="UTF-8 list file, or - for stdin")
+    classic_batch_parser.add_argument(
+        "--pause",
+        type=float,
+        default=5.0,
+        help="seconds to wait between labels for cutting (default: 5)",
+    )
+    add_classic_text_options(classic_batch_parser)
+    classic_batch_parser.set_defaults(func=classic_batch)
 
     gui_parser = subparsers.add_parser("gui", help="start the local label designer")
     gui_parser.add_argument("--host", default="127.0.0.1")

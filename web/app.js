@@ -18,6 +18,7 @@ let activeTool = "select";
 let selectedId = null;
 let drag = null;
 let nextId = 1;
+let batchPreviewIndex = -1;
 const objects = [];
 
 [
@@ -36,6 +37,8 @@ const objects = [];
   "address",
   "channel",
   "deviceSelect",
+  "batchItems",
+  "batchPause",
   ...objectInputs,
 ].forEach((id) => {
   controls[id] = document.getElementById(id);
@@ -117,8 +120,8 @@ function drawLabelBorder() {
   }
 }
 
-function drawMainText() {
-  const text = value("message").trim();
+function drawMainText(messageOverride = null) {
+  const text = (messageOverride === null ? value("message") : messageOverride).trim();
   if (!text) return;
   const fontSize = numberValue("fontSize", 42);
   const padX = numberValue("padX", 24);
@@ -148,15 +151,43 @@ function wrapCanvasText(text, maxWidth, font) {
   ctx.font = font;
   for (const word of words) {
     const candidate = line ? `${line} ${word}` : word;
-    if (ctx.measureText(candidate).width <= maxWidth || !line) {
+    if (ctx.measureText(candidate).width <= maxWidth) {
       line = candidate;
-    } else {
-      lines.push(line);
-      line = word;
+      continue;
     }
+    if (line) {
+      lines.push(line);
+      line = "";
+    }
+    if (ctx.measureText(word).width <= maxWidth) {
+      line = word;
+      continue;
+    }
+    let fragment = "";
+    for (const character of word) {
+      const next = fragment + character;
+      if (fragment && ctx.measureText(next).width > maxWidth) {
+        lines.push(fragment);
+        fragment = character;
+      } else {
+        fragment = next;
+      }
+    }
+    line = fragment;
   }
   if (line) lines.push(line);
   return lines.length ? lines : [""];
+}
+
+function requiredHeightForMessage(messageOverride = null) {
+  const text = (messageOverride === null ? value("message") : messageOverride).trim();
+  if (!text) return numberValue("height", 160);
+  const fontSize = numberValue("fontSize", 42);
+  const padX = numberValue("padX", 24);
+  const padY = numberValue("padY", 24);
+  const font = `700 ${fontSize}px ${value("fontFamily")}`;
+  const lines = wrapCanvasText(text.toUpperCase(), WIDTH - padX * 2, font);
+  return Math.ceil(lines.length * Math.round(fontSize * 1.18) + padY * 2);
 }
 
 function drawObject(object) {
@@ -232,15 +263,21 @@ function hitTest(point) {
   return null;
 }
 
-function render() {
-  const height = Math.max(64, numberValue("height", 160));
+function previewMessage() {
+  const items = batchItems();
+  if (batchPreviewIndex < 0 || batchPreviewIndex >= items.length) return null;
+  return items[batchPreviewIndex];
+}
+
+function render(messageOverride = previewMessage()) {
+  const height = Math.max(64, numberValue("height", 160), requiredHeightForMessage(messageOverride));
   canvas.width = WIDTH;
   canvas.height = height;
   ctx.fillStyle = "#fff";
   ctx.fillRect(0, 0, canvas.width, canvas.height);
   drawLabelBorder();
   objects.forEach(drawObject);
-  drawMainText();
+  drawMainText(messageOverride);
 }
 
 function createObject(type, point) {
@@ -300,8 +337,8 @@ function applySelectedPanel() {
   render();
 }
 
-function packedRasterBase64() {
-  render();
+function packedRaster(messageOverride = null) {
+  render(messageOverride);
   const threshold = numberValue("threshold", 150);
   const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
   const rowBytes = Math.ceil(canvas.width / 8);
@@ -317,19 +354,54 @@ function packedRasterBase64() {
   out.forEach((byte) => {
     binary += String.fromCharCode(byte);
   });
-  return btoa(binary);
+  const packed = { rasterBase64: btoa(binary), height: canvas.height };
+  render();
+  return packed;
 }
 
-async function sendPrint(dryRun) {
-  setStatus(dryRun ? "Preparing..." : "Printing...");
+function batchItems() {
+  return value("batchItems")
+    .split(/\r?\n/)
+    .map((item) => item.trim())
+    .filter(Boolean);
+}
+
+function updateBatchPreview(index = batchPreviewIndex) {
+  const items = batchItems();
+  const position = document.getElementById("batchPreviewPosition");
+  if (!items.length) {
+    batchPreviewIndex = -1;
+    position.textContent = "No batch preview";
+  } else {
+    batchPreviewIndex = Math.max(0, Math.min(index < 0 ? 0 : index, items.length - 1));
+    position.textContent = `${batchPreviewIndex + 1} / ${items.length}: ${items[batchPreviewIndex]}`;
+  }
+  document.getElementById("previousBatchBtn").disabled = batchPreviewIndex <= 0;
+  document.getElementById("nextBatchBtn").disabled =
+    batchPreviewIndex < 0 || batchPreviewIndex >= items.length - 1;
+  render();
+}
+
+async function sendPrint(dryRun, useBatch = false) {
+  const items = useBatch ? batchItems() : [];
+  if (useBatch && !items.length) {
+    setStatus("Add at least one non-empty line to the batch list", true);
+    return;
+  }
+  setStatus(dryRun ? "Preparing..." : useBatch ? `Printing batch of ${items.length} labels...` : "Printing...");
   const payload = {
     address: value("address"),
     channel: numberValue("channel", 1),
     width: WIDTH,
     height: canvas.height,
-    rasterBase64: packedRasterBase64(),
     dryRun,
   };
+  if (useBatch) {
+    payload.labels = items.map((item) => packedRaster(item));
+    payload.pause = Number.parseFloat(value("batchPause"));
+  } else {
+    Object.assign(payload, packedRaster());
+  }
   try {
     const response = await fetch("/api/print", {
       method: "POST",
@@ -338,7 +410,11 @@ async function sendPrint(dryRun) {
     });
     const result = await response.json();
     if (!result.ok) throw new Error(result.error || "Error");
-    setStatus(dryRun ? `Prepared: ${result.bytes} bytes` : `Printed: ${result.bytes} bytes in ${result.chunks} chunks`);
+    setStatus(
+      dryRun
+        ? `Prepared ${result.jobs} label(s): ${result.bytes} bytes`
+        : `Printed ${result.jobs} label(s): ${result.bytes} bytes in ${result.chunks} chunks`,
+    );
   } catch (error) {
     setStatus(error.message, true);
   }
@@ -446,6 +522,13 @@ controls.deviceSelect.addEventListener("change", () => {
 document.getElementById("refreshDevicesBtn").addEventListener("click", refreshDevices);
 document.getElementById("dryRunBtn").addEventListener("click", () => sendPrint(true));
 document.getElementById("printBtn").addEventListener("click", () => sendPrint(false));
+document.getElementById("printBatchBtn").addEventListener("click", () => sendPrint(false, true));
+document.getElementById("previousBatchBtn").addEventListener("click", () => {
+  updateBatchPreview(batchPreviewIndex - 1);
+});
+document.getElementById("nextBatchBtn").addEventListener("click", () => {
+  updateBatchPreview(batchPreviewIndex + 1);
+});
 document.getElementById("addImageBtn").addEventListener("click", () => controls.imageInput.click());
 document.getElementById("deleteObjectBtn").addEventListener("click", () => {
   const index = objects.findIndex((object) => object.id === selectedId);
@@ -455,7 +538,9 @@ document.getElementById("deleteObjectBtn").addEventListener("click", () => {
   render();
 });
 controls.imageInput.addEventListener("change", () => addImageFromFile(controls.imageInput.files[0]));
+controls.batchItems.addEventListener("input", () => updateBatchPreview(batchPreviewIndex));
 
 syncSelectedPanel();
+updateBatchPreview();
 render();
 refreshDevices();
